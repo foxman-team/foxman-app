@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useLockGuards } from "@/hooks/useLockGuards";
 import { useTheme } from "@/hooks/useTheme";
 import { APP_NAME, APP_VERSION } from "@/lib/version";
+import { ProjectsPage } from "@/projects/ProjectsPage";
 import { LockScreen } from "@/security/LockScreen";
 import { hasMasterPassword } from "@/security/masterPassword";
 import {
@@ -18,7 +19,6 @@ import { SettingsDialog } from "@/settings/SettingsDialog";
 import {
   loadServerPrefs,
   saveServerPrefs,
-  serverBaseUrl,
   type ServerPrefs,
 } from "@/settings/serverPrefs";
 
@@ -70,7 +70,7 @@ function App() {
   }
 
   return (
-    <div className="relative flex h-full min-h-dvh flex-col overflow-hidden">
+    <div className="relative flex h-dvh flex-col overflow-hidden">
       <Atmosphere />
       <header className="relative z-10 flex items-center justify-between gap-4 px-6 py-4">
         <div className="flex items-center gap-3">
@@ -110,25 +110,8 @@ function App() {
         </div>
       </header>
 
-      <main className="relative z-10 flex flex-1 items-center justify-center px-6 pb-16">
-        <div
-          className="max-w-md text-center"
-          style={{ animation: "panel-rise 0.55s var(--ease-fox) both" }}
-        >
-          <h1 className="font-[family-name:var(--font-brand)] text-3xl font-bold tracking-[-0.04em] text-ink">
-            Mock &amp; publish APIs
-          </h1>
-          <p className="mt-3 text-sm font-medium leading-relaxed text-ink-muted">
-            Empty shell ready — same Foxteam stack as Foxinal. Build the product
-            from here.
-          </p>
-          <p className="mt-4 text-xs font-medium text-ink-muted">
-            Mock server port:{" "}
-            <span className="font-mono text-ink">
-              {serverBaseUrl(serverPrefs.port)}
-            </span>
-          </p>
-        </div>
+      <main className="relative z-10 flex min-h-0 flex-1 flex-col gap-4 px-6 pb-6 motion-safe:animate-panel-rise">
+        <ProjectsPage shortcutsSuspended={settingsOpen} />
       </main>
 
       <SettingsDialog

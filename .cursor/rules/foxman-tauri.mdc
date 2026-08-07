@@ -5,7 +5,7 @@ alwaysApply: true
 
 # Foxman
 
-Desktop app for mocking and publishing APIs (scaffold). Same Foxteam stack as Foxinal — empty product shell with shared theme/UI.
+Desktop app for mocking and publishing APIs. Same Foxteam stack as Foxinal. The shell is done (theme, settings, app lock, projects list); the mock server itself is not built yet.
 
 ## Stack
 
@@ -30,14 +30,29 @@ Desktop app for mocking and publishing APIs (scaffold). Same Foxteam stack as Fo
 
 ```
 src/
-  App.tsx                 # lock gate + shell header (ThemeToggle, Lock, Settings)
+  App.tsx                 # lock gate + header + ProjectsPage
   components/             # BrandMark, Atmosphere, ThemeToggle, DialogIcon, ui/*
   hooks/                  # useTheme, useLockGuards
   lib/                    # utils, toast, version, updates
+  projects/               # ProjectsPage, ProjectDialog, ConfirmDeleteDialog, types, store, useProjects, viewPrefs
   security/               # LockScreen, masterPassword, prefs
   settings/               # SettingsDialog, serverPrefs
 src-tauri/                # minimal Tauri (opener + dialog)
 ```
+
+## Projects (main page)
+
+Ported from Foxinal's Connections/inventory, flattened and de-DnD'd. Foxinal had a `group | host` union with `parentId` nesting; **Foxman projects are a single flat kind — no folders, no nesting, no breadcrumbs.**
+
+- **No drag-and-drop, deliberately.** Foxinal's DnD was hand-rolled pointer events (`beginPointerDrag`, `dropTargetFromPoint`, `data-fox-drop*`, grip buttons) whose only outcome was reparenting. None of it was ported. Order was never persisted in Foxinal either — there is no `order`/`position` field to miss. Don't reintroduce a grip column
+- `types.ts` — `ProjectItem { id, name, description, createdAt }`, `crypto.randomUUID()` ids, plus `projectNameExists` (case-insensitive, app-wide since the list is flat), `nextCopyName` ("X copy", "X copy 2"), `matchesProjectSearch` (name + description), `normalizeProjectInput` (name required)
+- `store.ts` — key `foxman-projects`, `{ items }` JSON, defensive per-item normalize that drops malformed records instead of throwing
+- `useProjects.ts` — `items` + `createProject` / `updateProject` / `deleteProject` / `buildDuplicateInput`; persists via a `useEffect` on `[items]`. Every mutation returns `SaveResult = { ok: true } | { ok: false; error: string }` so dialogs can show inline errors
+- `viewPrefs.ts` — list/grid + A–Z/Z–A under `foxman-projects-layout` / `foxman-projects-sort`
+- `ProjectDialog.tsx` — one component, `mode: "create" | "edit" | "duplicate"`, `size="wide"`, name + description. Unlike Foxinal's `HostDialog` it does **not** sniff substrings of the error message for `aria-invalid` — there is a single name field, so the error maps to it directly
+- `ProjectsPage.tsx` — title + New project, search (⌘F, Escape clears), sort/layout toggle, both empty states, and the card map. Cards keep Foxinal's glass recipe (`border-line bg-surface shadow-(--shadow-sm) backdrop-blur-[var(--blur-sm)]`) and a tinted `IconApi` tile, but drop the uppercase kind label since there is only one kind. `data-fox-card-action` still shields the action buttons from the card's double-click
+- Double-click a card opens **Edit** — there is no project detail view yet
+- `App.tsx` uses `h-dvh` + `overflow-hidden` so the list scrolls internally; it passes `shortcutsSuspended={settingsOpen}` to keep ⌘F from firing under the Settings dialog
 
 ## App lock (master password)
 
