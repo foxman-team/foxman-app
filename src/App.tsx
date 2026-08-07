@@ -1,11 +1,30 @@
+import { IconSettings } from "@tabler/icons-react";
+import { useState } from "react";
 import { Atmosphere } from "@/components/Atmosphere";
 import { BrandMark } from "@/components/BrandMark";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { Button } from "@/components/ui/button";
 import { useTheme } from "@/hooks/useTheme";
 import { APP_NAME, APP_VERSION } from "@/lib/version";
+import { SettingsDialog } from "@/settings/SettingsDialog";
+import {
+  loadServerPrefs,
+  saveServerPrefs,
+  serverBaseUrl,
+  type ServerPrefs,
+} from "@/settings/serverPrefs";
 
 function App() {
-  const { theme, cycleTheme, label: themeLabel } = useTheme();
+  const { theme, setTheme, cycleTheme, label: themeLabel } = useTheme();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [serverPrefs, setServerPrefs] = useState<ServerPrefs>(() =>
+    loadServerPrefs(),
+  );
+
+  function changeServerPrefs(prefs: ServerPrefs) {
+    saveServerPrefs(prefs);
+    setServerPrefs(prefs);
+  }
 
   return (
     <div className="relative flex h-full min-h-dvh flex-col overflow-hidden">
@@ -23,7 +42,18 @@ function App() {
             <p className="text-xs font-medium text-ink-muted">v{APP_VERSION}</p>
           </div>
         </div>
-        <ThemeToggle theme={theme} label={themeLabel} onCycle={cycleTheme} />
+        <div className="flex items-center gap-1.5">
+          <ThemeToggle theme={theme} label={themeLabel} onCycle={cycleTheme} />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Open settings"
+            onClick={() => setSettingsOpen(true)}
+          >
+            <IconSettings size={18} stroke={1.75} aria-hidden />
+          </Button>
+        </div>
       </header>
 
       <main className="relative z-10 flex flex-1 items-center justify-center px-6 pb-16">
@@ -38,8 +68,23 @@ function App() {
             Empty shell ready — same Foxteam stack as Foxinal. Build the product
             from here.
           </p>
+          <p className="mt-4 text-xs font-medium text-ink-muted">
+            Mock server port:{" "}
+            <span className="font-mono text-ink">
+              {serverBaseUrl(serverPrefs.port)}
+            </span>
+          </p>
         </div>
       </main>
+
+      <SettingsDialog
+        open={settingsOpen}
+        theme={theme}
+        serverPrefs={serverPrefs}
+        onThemeChange={setTheme}
+        onChangeServerPrefs={changeServerPrefs}
+        onClose={() => setSettingsOpen(false)}
+      />
     </div>
   );
 }

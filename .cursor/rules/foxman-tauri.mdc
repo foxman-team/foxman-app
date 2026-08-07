@@ -23,19 +23,31 @@ Desktop app for mocking and publishing APIs (scaffold). Same Foxteam stack as Fo
 - **Toasts:** Sonner (`src/components/ui/sonner.tsx` + `<Toaster />` in `main.tsx`); helpers in `src/lib/toast.ts`
 - **Styling:** Tailwind v4 tokens + shadcn in `src/index.css` only — utilities + shadcn (no BEM)
 - Shared: `Atmosphere`, `ThemeToggle`, `BrandMark`, `DialogIcon`
-- Theme key: `foxman-theme` (`light` | `dark` | `system`) via `useTheme`
+- Theme key: `foxman-theme` (`light` | `dark` | `system`) via `useTheme` (returns `theme`, `setTheme`, `cycleTheme`, `label`)
 - `cn` from `@/lib/utils`; use `@/` imports
 
 ## Layout
 
 ```
 src/
-  App.tsx                 # empty shell
+  App.tsx                 # empty shell + header (ThemeToggle, Settings)
   components/             # BrandMark, Atmosphere, ThemeToggle, DialogIcon, ui/*
   hooks/                  # useTheme
-  lib/                    # utils, toast, version
+  lib/                    # utils, toast, version, updates
+  settings/               # SettingsDialog, serverPrefs
 src-tauri/                # minimal Tauri (opener + dialog)
 ```
+
+## Settings
+
+- `src/settings/SettingsDialog.tsx` — base port of Foxinal's dialog: `size="settings"`, custom header + close button, segmented `Tabs` rail, body height animated by a `ResizeObserver` on the inner wrapper
+- Tabs are **Server** (default), **General** (appearance: light/dark/system radiogroup, applies immediately) and **About** (name, version, check for updates)
+- Two layout modes, same split as Foxinal: tabs needing a sticky Apply footer render **outside** the scrolling body (`section === "server" ? … : …`); the rest are `TabsContent` inside the height-animated wrapper. Add draft-style tabs to the first branch, simple ones to the second
+- Foxinal's Terminal / Account / Security tabs were deliberately left out
+- **Mock server port:** `src/settings/serverPrefs.ts` — `ServerPrefs { port }`, default **4545**, valid range 1024–65535 (below 1024 is privileged), persisted as JSON under `foxman-server-prefs`; `serverBaseUrl(port)` builds `http://localhost:<port>`
+- The port field is a draft (`portText` string so the input can be cleared while typing) with Discard/Apply + "Unsaved changes" guard on close — the port can't apply per keystroke. `App.tsx` owns the state and calls `saveServerPrefs`
+- The Rust server itself is not implemented yet; only the setting exists
+- Updates: `src/lib/updates.ts` polls the public GitHub latest-release API for `foxman-team/foxman-app`, throttled 24h (`foxman-update-last-check`, `foxman-update-skipped`); opens releases via `plugin-opener`. Only the manual About check is wired — there is no startup update prompt
 
 ## Brand / icons
 
@@ -45,6 +57,7 @@ src-tauri/                # minimal Tauri (opener + dialog)
 - Master: `app-icon.svg` is the source of truth → `app-icon.png` (1024, transparent corners); keep `public/foxman.svg` in sync with it
 - Regenerate PNGs from the SVG with `@resvg/resvg-js` in a throwaway dir, then `pnpm tauri icon app-icon.png` — never feed the SVG straight to `tauri icon` (it can warp the path)
 - Bundle icons: `src-tauri/icons/` (icns/ico/png + android/ios); favicon `public/foxman.svg`; UI mark `public/foxman-icon.png` via `BrandMark`
+- **Gotcha:** `tauri-build` only emits `rerun-if-changed` for `tauri.conf.json` + `capabilities`, so new icons stay baked into the old binary and the macOS Dock keeps the previous icon. `src-tauri/build.rs` adds `cargo:rerun-if-changed=icons` to force the rebuild — keep that line
 
 ## Theme colors
 
