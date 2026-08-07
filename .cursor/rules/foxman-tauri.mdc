@@ -30,20 +30,38 @@ Desktop app for mocking and publishing APIs (scaffold). Same Foxteam stack as Fo
 
 ```
 src/
-  App.tsx                 # empty shell + header (ThemeToggle, Settings)
+  App.tsx                 # lock gate + shell header (ThemeToggle, Lock, Settings)
   components/             # BrandMark, Atmosphere, ThemeToggle, DialogIcon, ui/*
-  hooks/                  # useTheme
+  hooks/                  # useTheme, useLockGuards
   lib/                    # utils, toast, version, updates
+  security/               # LockScreen, masterPassword, prefs
   settings/               # SettingsDialog, serverPrefs
 src-tauri/                # minimal Tauri (opener + dialog)
 ```
 
+## App lock (master password)
+
+Ported from Foxinal, but **app lock only — there is no vault**. Foxinal's `vault.ts` / `session.ts` encrypted the SSH inventory; Foxman has no secret data, so those files were not brought over.
+
+- `src/security/masterPassword.ts` — PBKDF2-SHA256, 100k iterations, 16-byte salt, 256-bit output compared with a timing-safe equal. The derived bits are stored purely as a **verifier** (no AES key is derived), so unlike Foxinal there is no "hash on disk is also the decryption key" caveat. Record `{ version, salt, hash, iterations }` under `foxman-master-password`; `iterations` is per-record so raising the constant stays backward-compatible
+- Exposes `verifyMasterPassword`, `enableMasterPassword`, `changeMasterPassword`, `disableMasterPassword`, `hasMasterPassword`. With no vault to re-encrypt, changing the password is a single atomic record write — Foxinal's rollback dance is not needed
+- `src/security/prefs.ts` — `SecurityPrefs { autoLockEnabled, autoLockMinutes, lockOnBlurEnabled }` under `foxman-security-prefs`; timeout options `[1, 5, 15, 30, 60]`
+- `src/hooks/useLockGuards.ts` — verbatim from Foxinal. Idle timer bumped by pointer/key/mouse/wheel/touch, plus `visibilitychange`. **Never use `window.blur`** — it false-triggers in Tauri when focusing inputs in dialogs
+- `src/security/LockScreen.tsx` — Foxinal renders its lock screen inline in `App.tsx`; here it is a real component (`theme`, `themeLabel`, `onCycleTheme`, `onUnlock`) that verifies the password itself. Uses `Atmosphere variant="fixed"`, `BrandMark`, `SecretToggle`, and the `panel-rise` / `brand-settle` keyframes
+- `App.tsx` holds `locked` / `securityEnabled` / `securityPrefs` (lazy `useState` initializers read localStorage synchronously, so there is no unlocked flash) and early-returns `LockScreen`. `useLockGuards` is called unconditionally with `enabled: securityEnabled && !locked` and `suspended: settingsOpen` — no Dashboard split needed like Foxinal
+- The header Lock button only renders when `securityEnabled`
+
+## Product plan
+
+- `ROADMAP.md` (root) is the source of truth for what to build: mockapi.io feature inventory, milestones M0–M8, parity matrix, and the open architecture decisions (one port + slug prefix, JSON store in the app data dir, Rust owns state, faker naming)
+- Nothing product-level is implemented yet — M0 (axum + tokio, `server_start`/`server_stop` commands, prefs moved off `localStorage`) is the first slice
+
 ## Settings
 
 - `src/settings/SettingsDialog.tsx` — base port of Foxinal's dialog: `size="settings"`, custom header + close button, segmented `Tabs` rail, body height animated by a `ResizeObserver` on the inner wrapper
-- Tabs are **Server** (default), **General** (appearance: light/dark/system radiogroup, applies immediately) and **About** (name, version, check for updates)
+- Tabs are **Server** (default), **General** (appearance: light/dark/system radiogroup, applies immediately), **Security** (master password + lock behavior) and **About** (name, version, check for updates)
 - Two layout modes, same split as Foxinal: tabs needing a sticky Apply footer render **outside** the scrolling body (`section === "server" ? … : …`); the rest are `TabsContent` inside the height-animated wrapper. Add draft-style tabs to the first branch, simple ones to the second
-- Foxinal's Terminal / Account / Security tabs were deliberately left out
+- Foxinal's Terminal / Account tabs were deliberately left out
 - **Mock server port:** `src/settings/serverPrefs.ts` — `ServerPrefs { port }`, default **4545**, valid range 1024–65535 (below 1024 is privileged), persisted as JSON under `foxman-server-prefs`; `serverBaseUrl(port)` builds `http://localhost:<port>`
 - The port field is a draft (`portText` string so the input can be cleared while typing) with Discard/Apply + "Unsaved changes" guard on close — the port can't apply per keystroke. `App.tsx` owns the state and calls `saveServerPrefs`
 - The Rust server itself is not implemented yet; only the setting exists

@@ -1,11 +1,19 @@
-import { IconSettings } from "@tabler/icons-react";
+import { IconLockFilled, IconSettings } from "@tabler/icons-react";
 import { useState } from "react";
 import { Atmosphere } from "@/components/Atmosphere";
 import { BrandMark } from "@/components/BrandMark";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/button";
+import { useLockGuards } from "@/hooks/useLockGuards";
 import { useTheme } from "@/hooks/useTheme";
 import { APP_NAME, APP_VERSION } from "@/lib/version";
+import { LockScreen } from "@/security/LockScreen";
+import { hasMasterPassword } from "@/security/masterPassword";
+import {
+  loadSecurityPrefs,
+  saveSecurityPrefs,
+  type SecurityPrefs,
+} from "@/security/prefs";
 import { SettingsDialog } from "@/settings/SettingsDialog";
 import {
   loadServerPrefs,
@@ -16,14 +24,49 @@ import {
 
 function App() {
   const { theme, setTheme, cycleTheme, label: themeLabel } = useTheme();
+  const [locked, setLocked] = useState(() => hasMasterPassword());
+  const [securityEnabled, setSecurityEnabled] = useState(() =>
+    hasMasterPassword(),
+  );
+  const [securityPrefs, setSecurityPrefs] = useState<SecurityPrefs>(() =>
+    loadSecurityPrefs(),
+  );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [serverPrefs, setServerPrefs] = useState<ServerPrefs>(() =>
     loadServerPrefs(),
   );
 
+  useLockGuards({
+    enabled: securityEnabled && !locked,
+    suspended: settingsOpen,
+    prefs: securityPrefs,
+    onLock: () => setLocked(true),
+  });
+
   function changeServerPrefs(prefs: ServerPrefs) {
     saveServerPrefs(prefs);
     setServerPrefs(prefs);
+  }
+
+  function changeSecurityPrefs(prefs: SecurityPrefs) {
+    saveSecurityPrefs(prefs);
+    setSecurityPrefs(prefs);
+  }
+
+  /** Called after Settings sets or removes the password. */
+  function refreshSecurity() {
+    setSecurityEnabled(hasMasterPassword());
+  }
+
+  if (locked) {
+    return (
+      <LockScreen
+        theme={theme}
+        themeLabel={themeLabel}
+        onCycleTheme={cycleTheme}
+        onUnlock={() => setLocked(false)}
+      />
+    );
   }
 
   return (
@@ -44,6 +87,17 @@ function App() {
         </div>
         <div className="flex items-center gap-1.5">
           <ThemeToggle theme={theme} label={themeLabel} onCycle={cycleTheme} />
+          {securityEnabled ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Lock app"
+              onClick={() => setLocked(true)}
+            >
+              <IconLockFilled size={18} aria-hidden />
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="ghost"
@@ -81,8 +135,12 @@ function App() {
         open={settingsOpen}
         theme={theme}
         serverPrefs={serverPrefs}
+        securityEnabled={securityEnabled}
+        securityPrefs={securityPrefs}
         onThemeChange={setTheme}
         onChangeServerPrefs={changeServerPrefs}
+        onSecurityChange={refreshSecurity}
+        onSecurityPrefsChange={changeSecurityPrefs}
         onClose={() => setSettingsOpen(false)}
       />
     </div>

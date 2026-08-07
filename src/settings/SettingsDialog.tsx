@@ -8,10 +8,11 @@ import {
   IconRefresh,
   IconServer2,
   IconSettings,
+  IconShieldLock,
   IconSun,
   IconX,
 } from "@tabler/icons-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DialogIcon } from "@/components/DialogIcon";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,6 +24,15 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SecretInput } from "@/components/ui/secret-input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import {
   Tabs,
   TabsContent,
@@ -40,6 +50,17 @@ import {
 import { cn } from "@/lib/utils";
 import { APP_NAME, APP_VERSION } from "@/lib/version";
 import {
+  changeMasterPassword,
+  disableMasterPassword,
+  enableMasterPassword,
+  hasMasterPassword,
+  MASTER_PASSWORD_MIN_LENGTH,
+} from "@/security/masterPassword";
+import {
+  AUTO_LOCK_MINUTE_OPTIONS,
+  type SecurityPrefs,
+} from "@/security/prefs";
+import {
   DEFAULT_SERVER_PREFS,
   isValidPort,
   SERVER_PORT_MAX,
@@ -48,7 +69,7 @@ import {
   type ServerPrefs,
 } from "./serverPrefs";
 
-type SettingsSection = "server" | "general" | "about";
+type SettingsSection = "server" | "general" | "security" | "about";
 
 const THEME_OPTIONS: { id: Theme; label: string; icon: typeof IconSun }[] = [
   { id: "light", label: "Light", icon: IconSun },
@@ -80,8 +101,12 @@ type SettingsDialogProps = {
   open: boolean;
   theme: Theme;
   serverPrefs: ServerPrefs;
+  securityEnabled: boolean;
+  securityPrefs: SecurityPrefs;
   onThemeChange: (theme: Theme) => void;
   onChangeServerPrefs: (prefs: ServerPrefs) => void;
+  onSecurityChange: () => void;
+  onSecurityPrefsChange: (prefs: SecurityPrefs) => void;
   onClose: () => void;
 };
 
@@ -89,12 +114,22 @@ export function SettingsDialog({
   open,
   theme,
   serverPrefs,
+  securityEnabled,
+  securityPrefs,
   onThemeChange,
   onChangeServerPrefs,
+  onSecurityChange,
+  onSecurityPrefsChange,
   onClose,
 }: SettingsDialogProps) {
   const [section, setSection] = useState<SettingsSection>("server");
   const [portText, setPortText] = useState(() => String(serverPrefs.port));
+  const [securityOn, setSecurityOn] = useState(securityEnabled);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [nextPassword, setNextPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [removePassword, setRemovePassword] = useState("");
+  const [securityBusy, setSecurityBusy] = useState(false);
   const [updateBusy, setUpdateBusy] = useState(false);
   const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(
     null,
@@ -106,6 +141,12 @@ export function SettingsDialog({
     if (!open) return;
     setSection("server");
     setPortText(String(serverPrefs.port));
+    setSecurityOn(hasMasterPassword());
+    setCurrentPassword("");
+    setNextPassword("");
+    setConfirmPassword("");
+    setRemovePassword("");
+    setSecurityBusy(false);
     setUpdateResult(null);
     setUpdateBusy(false);
     setBodyHeight(undefined);
@@ -124,7 +165,7 @@ export function SettingsDialog({
     const observer = new ResizeObserver(syncHeight);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [open, section, updateResult, updateBusy]);
+  }, [open, section, securityOn, updateResult, updateBusy]);
 
   const trimmedPort = portText.trim();
   const parsedPort = Number.parseInt(trimmedPort, 10);
@@ -144,12 +185,88 @@ export function SettingsDialog({
   }
 
   function requestClose() {
-    if (updateBusy) return;
+    if (securityBusy || updateBusy) return;
     if (dirty) {
       toast.warning("Unsaved changes", "Apply or Discard before closing.");
       return;
     }
     onClose();
+  }
+
+  function clearSecurityForm() {
+    setCurrentPassword("");
+    setNextPassword("");
+    setConfirmPassword("");
+    setRemovePassword("");
+  }
+
+  function updateSecurityPrefs(patch: Partial<SecurityPrefs>) {
+    onSecurityPrefsChange({ ...securityPrefs, ...patch });
+  }
+
+  async function handleSetMasterPassword(e: FormEvent) {
+    e.preventDefault();
+
+    if (securityOn && !currentPassword) {
+      toast.error("Enter your current master password.");
+      return;
+    }
+
+    if (nextPassword !== confirmPassword) {
+      toast.error("New passwords do not match.");
+      return;
+    }
+
+    setSecurityBusy(true);
+    try {
+      const result = securityOn
+        ? await changeMasterPassword(currentPassword, nextPassword)
+        : await enableMasterPassword(nextPassword);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      const wasOn = securityOn;
+      setSecurityOn(true);
+      clearSecurityForm();
+      toast.success(
+        wasOn
+          ? "Master password updated."
+          : `Master password set. ${APP_NAME} will ask for it on launch.`,
+      );
+      onSecurityChange();
+    } finally {
+      setSecurityBusy(false);
+    }
+  }
+
+  async function handleRemoveMasterPassword(e: FormEvent) {
+    e.preventDefault();
+
+    if (!removePassword) {
+      toast.error("Enter your master password to remove it.");
+      return;
+    }
+
+    setSecurityBusy(true);
+    try {
+      const result = await disableMasterPassword(removePassword);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      setSecurityOn(false);
+      clearSecurityForm();
+      onSecurityPrefsChange({
+        ...securityPrefs,
+        autoLockEnabled: false,
+        lockOnBlurEnabled: false,
+      });
+      toast.success(`Master password removed. ${APP_NAME} opens unlocked.`);
+      onSecurityChange();
+    } finally {
+      setSecurityBusy(false);
+    }
   }
 
   async function handleCheckForUpdates() {
@@ -219,6 +336,13 @@ export function SettingsDialog({
             <TabsTrigger value="general" className={SETTINGS_TAB_TRIGGER_CLASS}>
               <IconPalette size={16} stroke={1.75} aria-hidden />
               <span>General</span>
+            </TabsTrigger>
+            <TabsTrigger
+              value="security"
+              className={SETTINGS_TAB_TRIGGER_CLASS}
+            >
+              <IconShieldLock size={16} stroke={1.75} aria-hidden />
+              <span>Security</span>
             </TabsTrigger>
             <TabsTrigger value="about" className={SETTINGS_TAB_TRIGGER_CLASS}>
               <IconInfoCircle size={16} stroke={1.75} aria-hidden />
@@ -383,6 +507,233 @@ export function SettingsDialog({
                       System follows your OS light/dark preference.
                     </p>
                   </div>
+                </TabsContent>
+
+                <TabsContent
+                  value="security"
+                  className={SETTINGS_SECTION_CLASS}
+                >
+                  <div className="flex items-start gap-3">
+                    <span
+                      className="grid size-9 shrink-0 place-items-center rounded-[var(--radius-sm)] bg-[color-mix(in_srgb,var(--leaf)_12%,transparent)] text-[var(--leaf)]"
+                      aria-hidden
+                    >
+                      <IconShieldLock size={18} stroke={1.75} />
+                    </span>
+                    <div>
+                      <h3 className="m-0 text-[0.95rem] font-bold tracking-tight text-ink">
+                        Master password
+                      </h3>
+                      <p className="mt-[0.2rem] mb-0 text-[0.8125rem] leading-snug text-ink-muted">
+                        {securityOn
+                          ? `Required to open ${APP_NAME} on this device.`
+                          : "Optional. Require a password to open the app."}
+                      </p>
+                    </div>
+                  </div>
+
+                  <form
+                    className="flex flex-col gap-3"
+                    onSubmit={handleSetMasterPassword}
+                  >
+                    {securityOn ? (
+                      <div className="flex flex-col gap-1.5">
+                        <Label
+                          htmlFor="mp-current"
+                          className="text-[0.78rem] font-semibold"
+                        >
+                          Current master password
+                        </Label>
+                        <SecretInput
+                          id="mp-current"
+                          autoComplete="current-password"
+                          value={currentPassword}
+                          onChange={(e) =>
+                            setCurrentPassword(e.currentTarget.value)
+                          }
+                          placeholder="••••••••"
+                          disabled={securityBusy}
+                        />
+                      </div>
+                    ) : null}
+
+                    <div className="flex flex-col gap-1.5">
+                      <Label
+                        htmlFor="mp-new"
+                        className="text-[0.78rem] font-semibold"
+                      >
+                        {securityOn ? "New master password" : "Master password"}
+                      </Label>
+                      <SecretInput
+                        id="mp-new"
+                        autoComplete="new-password"
+                        value={nextPassword}
+                        onChange={(e) => setNextPassword(e.currentTarget.value)}
+                        placeholder={`At least ${MASTER_PASSWORD_MIN_LENGTH} characters`}
+                        disabled={securityBusy}
+                      />
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <Label
+                        htmlFor="mp-confirm"
+                        className="text-[0.78rem] font-semibold"
+                      >
+                        Confirm master password
+                      </Label>
+                      <SecretInput
+                        id="mp-confirm"
+                        autoComplete="new-password"
+                        value={confirmPassword}
+                        onChange={(e) =>
+                          setConfirmPassword(e.currentTarget.value)
+                        }
+                        placeholder="••••••••"
+                        disabled={securityBusy}
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap gap-[0.45rem]">
+                      <Button
+                        type="submit"
+                        disabled={
+                          securityBusy ||
+                          !nextPassword ||
+                          !confirmPassword ||
+                          (securityOn && !currentPassword)
+                        }
+                      >
+                        <IconCheck size={16} stroke={1.75} aria-hidden />
+                        <span>
+                          {securityBusy
+                            ? "Saving…"
+                            : securityOn
+                              ? "Update password"
+                              : "Set master password"}
+                        </span>
+                      </Button>
+                    </div>
+                  </form>
+
+                  <div
+                    className={cn(
+                      "flex flex-col gap-3 rounded-[var(--radius-md)] border border-line bg-[var(--field-bg)] p-3",
+                      !securityOn && "opacity-60",
+                    )}
+                  >
+                    <div>
+                      <p className="m-0 text-[0.85rem] font-bold tracking-tight text-ink">
+                        Lock behavior
+                      </p>
+                      <p className="mt-[0.2rem] mb-0 text-[0.8125rem] leading-snug text-ink-muted">
+                        {securityOn
+                          ? `Choose when ${APP_NAME} should lock and ask again.`
+                          : "Available after you set a master password."}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3">
+                      <Label
+                        htmlFor="auto-lock-enabled"
+                        className="text-[0.8125rem] font-semibold"
+                      >
+                        Auto-lock after inactivity
+                      </Label>
+                      <Switch
+                        id="auto-lock-enabled"
+                        checked={securityPrefs.autoLockEnabled}
+                        disabled={!securityOn}
+                        onCheckedChange={(checked) =>
+                          updateSecurityPrefs({ autoLockEnabled: checked })
+                        }
+                      />
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <Label
+                        htmlFor="auto-lock-minutes"
+                        className="text-[0.78rem] font-semibold"
+                      >
+                        Idle timeout
+                      </Label>
+                      <Select
+                        value={String(securityPrefs.autoLockMinutes)}
+                        onValueChange={(value) =>
+                          updateSecurityPrefs({ autoLockMinutes: Number(value) })
+                        }
+                        disabled={!securityOn || !securityPrefs.autoLockEnabled}
+                      >
+                        <SelectTrigger
+                          id="auto-lock-minutes"
+                          className="!h-10 w-full min-w-0"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {AUTO_LOCK_MINUTE_OPTIONS.map((minutes) => (
+                            <SelectItem key={minutes} value={String(minutes)}>
+                              {minutes} minute{minutes === 1 ? "" : "s"}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3">
+                      <Label
+                        htmlFor="lock-on-blur"
+                        className="text-[0.8125rem] font-semibold"
+                      >
+                        Lock when app is hidden
+                      </Label>
+                      <Switch
+                        id="lock-on-blur"
+                        checked={securityPrefs.lockOnBlurEnabled}
+                        disabled={!securityOn}
+                        onCheckedChange={(checked) =>
+                          updateSecurityPrefs({ lockOnBlurEnabled: checked })
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  {securityOn ? (
+                    <form
+                      className="flex flex-col gap-3 border-t border-line pt-3"
+                      onSubmit={handleRemoveMasterPassword}
+                    >
+                      <p className="m-0 text-[0.8125rem] leading-snug text-ink-muted">
+                        Removing the master password opens {APP_NAME} unlocked.
+                      </p>
+                      <div className="flex flex-col gap-1.5">
+                        <Label
+                          htmlFor="mp-remove"
+                          className="text-[0.78rem] font-semibold"
+                        >
+                          Confirm master password
+                        </Label>
+                        <SecretInput
+                          id="mp-remove"
+                          autoComplete="current-password"
+                          value={removePassword}
+                          onChange={(e) =>
+                            setRemovePassword(e.currentTarget.value)
+                          }
+                          placeholder="••••••••"
+                          disabled={securityBusy}
+                        />
+                      </div>
+                      <Button
+                        type="submit"
+                        variant="destructive"
+                        disabled={securityBusy || !removePassword.trim()}
+                      >
+                        <span>
+                          {securityBusy ? "Removing…" : "Remove master password"}
+                        </span>
+                      </Button>
+                    </form>
+                  ) : null}
                 </TabsContent>
 
                 <TabsContent
