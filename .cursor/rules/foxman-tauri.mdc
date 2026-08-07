@@ -1,0 +1,79 @@
+---
+description: Foxman project overview — Tauri 2 + React + Vite stack for agents
+alwaysApply: true
+---
+
+# Foxman
+
+Desktop app for mocking and publishing APIs (scaffold). Same Foxteam stack as Foxinal — empty product shell with shared theme/UI.
+
+## Stack
+
+| Layer | Tech |
+|-------|------|
+| Frontend | React 19, TypeScript, Vite 7, Tailwind v4, shadcn/ui, `@tabler/icons-react` |
+| Backend | Rust (edition 2021), Tauri 2 |
+| Package manager | **pnpm** (see lockfile) |
+| Bundle id | `com.foxman` |
+
+## UI components
+
+- shadcn primitives in `src/components/ui/*`
+- Dialog sizes: `default` | `wide` | `settings`; glass styles; `showCloseButton` defaults false
+- **Toasts:** Sonner (`src/components/ui/sonner.tsx` + `<Toaster />` in `main.tsx`); helpers in `src/lib/toast.ts`
+- **Styling:** Tailwind v4 tokens + shadcn in `src/index.css` only — utilities + shadcn (no BEM)
+- Shared: `Atmosphere`, `ThemeToggle`, `BrandMark`, `DialogIcon`
+- Theme key: `foxman-theme` (`light` | `dark` | `system`) via `useTheme`
+- `cn` from `@/lib/utils`; use `@/` imports
+
+## Layout
+
+```
+src/
+  App.tsx                 # empty shell
+  components/             # BrandMark, Atmosphere, ThemeToggle, DialogIcon, ui/*
+  hooks/                  # useTheme
+  lib/                    # utils, toast, version
+src-tauri/                # minimal Tauri (opener + dialog)
+```
+
+## Brand / icons
+
+- Mark: Foxinal's white fox head (pointed ears, cheek tufts, almond eyes) on a **blue** squircle, with a `{ }` muzzle where Foxinal has the terminal `>_` — Foxman is blue, Foxinal is orange
+- Icon palette: `#60a5fa` → `#2563eb` → `#1d4ed8` (`foxBg`), glow `#93c5fd` (`foxGlow`), fur `#fffaf5`
+- Head + eyes are one `fill-rule="evenodd"` path; the two braces are separate paths stroked with `url(#foxBg)` so they read as holes punched to the background
+- Master: `app-icon.svg` is the source of truth → `app-icon.png` (1024, transparent corners); keep `public/foxman.svg` in sync with it
+- Regenerate PNGs from the SVG with `@resvg/resvg-js` in a throwaway dir, then `pnpm tauri icon app-icon.png` — never feed the SVG straight to `tauri icon` (it can warp the path)
+- Bundle icons: `src-tauri/icons/` (icns/ico/png + android/ios); favicon `public/foxman.svg`; UI mark `public/foxman-icon.png` via `BrandMark`
+
+## Theme colors
+
+- Brand tokens keep the `--fox*` names (Foxteam family) but hold blue: `--fox` / `--fox-deep` = `#2563eb` / `#1d4ed8` (light), `#2563eb` / `#3b82f6` (dark)
+- Neutrals are cool — oklch hue ~250 (light) / ~265 (dark); `--submit-fg: #eff6ff`
+- `--glow-fox` hue 255, `--glow-cool` hue 215 — the `Atmosphere` is monochrome blue
+- Toast `info` sits at hue 200 (cyan) so it stays distinct from the blue brand rail
+- `--error` / `--success` / `--leaf` are unchanged from Foxinal
+- The dark tokens are duplicated in `.dark, [data-theme="dark"]` **and** in the `prefers-color-scheme: dark` → `[data-theme="system"]` block — edit both
+
+## Commands
+
+```bash
+pnpm check          # TypeScript (tsc --noEmit)
+pnpm tauri dev      # full app; Vite :1420
+pnpm tauri build
+pnpm dev            # frontend only
+```
+
+## Release / CI
+
+- Workflow: `.github/workflows/release.yml` — draft GitHub Release + matrix (macOS arm64/x64, Linux x64)
+- Trigger: push tag `v*` or Actions → **release** → Run workflow
+- Version: `scripts/set-version.mjs` / `pnpm version:set` / `pnpm version:patch`
+- Prefer org/repo Workflow permissions → **Read and write**; else secret `RELEASE_TOKEN`
+
+## Conventions
+
+- Prefer Tauri 2 docs; update `capabilities/default.json` when adding plugins
+- UI: `pnpm dlx shadcn@latest add <name>`; Tabler icons (`iconLibrary: tabler`)
+- Prefer `@/` imports
+- Never commit `src-tauri/target/`, `node_modules/`, `dist/`, `.env` / `.env.*` (keep `.env.example`), `.pnpm-store/`
