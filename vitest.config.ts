@@ -1,0 +1,71 @@
+import path from "path";
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vitest/config";
+
+export default defineConfig({
+  plugins: [react()],
+  resolve: {
+    alias: {
+      "@": path.resolve(__dirname, "./src"),
+    },
+  },
+  test: {
+    pool: "vmThreads",
+    globals: true,
+    environment: "jsdom",
+    setupFiles: ["./src/test/setup.ts"],
+    include: ["src/**/*.{test,spec}.{ts,tsx}"],
+    testTimeout: 15_000,
+    coverage: {
+      provider: "v8",
+      reporter: ["text", "text-summary", "html"],
+      include: [
+        "src/lib/**/*.{ts,tsx}",
+        "src/security/**/*.{ts,tsx}",
+        "src/projects/**/*.{ts,tsx}",
+        "src/settings/serverPrefs.ts",
+        "src/hooks/**/*.{ts,tsx}",
+        "src/components/brand-mark/index.tsx",
+        "src/components/dialog-icon/index.tsx",
+        "src/components/theme-toggle/index.tsx",
+        "src/components/atmosphere/index.tsx",
+        "src/components/update-available-dialog/index.tsx",
+        "src/components/field-help/index.tsx",
+        "src/components/ui/field.tsx",
+        "src/projects/confirm-delete-dialog/index.tsx",
+        "src/request/**/*.{ts,tsx}",
+        "src/mock/**/*.{ts,tsx}",
+        "src/components/kv-editor/index.tsx",
+      ],
+      exclude: [
+        "src/**/*.test.{ts,tsx}",
+        "src/**/*.spec.{ts,tsx}",
+        "src/**/*.d.ts",
+        "src/test/**",
+        "src/projects/project-dialog/index.tsx",
+        "src/projects/projects-page/**",
+        "src/projects/project-workspace/**",
+        "src/projects/collection-node-dialog/index.tsx",
+        "src/projects/collection-move-dialog/index.tsx",
+        "src/projects/save-to-project-dialog/index.tsx",
+        "src/projects/postman-import-dialog/index.tsx",
+        "src/projects/project-env-dialog/index.tsx",
+        "src/request/env-picker/index.tsx",
+        "src/projects/folder-select/index.tsx",
+        "src/security/lock-screen/index.tsx",
+        "src/settings/settings-dialog/**",
+        "src/request/http-workspace/**",
+        "src/request/socket-workspace/**",
+        "src/mock/mock-workspace/**",
+        "src/mock/mock-project-dialog/index.tsx",
+        "src/mock/mock-node-dialog/index.tsx",
+      ],
+      thresholds: {
+        lines: 80,
+        functions: 80,
+        branches: 70,
+        statements: 80,
+      },
+    },
+  },
+});

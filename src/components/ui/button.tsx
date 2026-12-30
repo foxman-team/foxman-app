@@ -1,3 +1,5 @@
+"use client";
+
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 import { Slot } from "radix-ui"
@@ -18,7 +20,7 @@ const buttonVariants = cva(
         ghost:
           "text-muted-foreground hover:bg-foreground/5 hover:text-foreground",
         destructive:
-          "bg-destructive text-primary-foreground hover:brightness-95",
+          "bg-destructive text-white hover:brightness-95",
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {

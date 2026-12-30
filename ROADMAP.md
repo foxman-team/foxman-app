@@ -11,13 +11,18 @@ project file lives next to your code.
 
 | Area | State |
 |---|---|
-| UI shell | Header, `Atmosphere`, `ThemeToggle`, `BrandMark`, hero placeholder |
-| Settings | `SettingsDialog` with Server / General / About tabs |
-| Server pref | `src/settings/serverPrefs.ts` — a `port` (default 4545) in `localStorage`, consumed by nothing |
-| Updates | `src/lib/updates.ts` — manual GitHub release check |
-| Rust | `src-tauri/src/lib.rs` — 8 lines, `opener` + `dialog` plugins, **no commands, no state, no HTTP** |
+| UI shell | Next.js static export; overlay header, Atmosphere, ThemeToggle menu, command palette, projects list |
+| Projects | Open a project into folders and saved HTTP / WebSocket requests; scratch HTTP and Socket tabs remain |
+| Request client | HTTP (auth, body modes, history, cookies, cancel) and WebSocket connect/send/ping |
+| Mock Server | Multi-project mocks; each project has its own port, env, tree, and run state; M0–M6 REST |
+| Settings | Server / General / Security / About; Field forms; sticky Apply on Server |
+| App lock | Optional master password, auto-lock, lock-on-hide; no vault |
+| Server pref | Bind host (default `0.0.0.0`) in `foxman-server-prefs` and app-data `server-prefs.json`; listen port is per mock project |
+| Updates | Startup prompt + About check against GitHub releases |
+| CI / release | Draft GitHub Release; tests + `pnpm build` then macOS/Linux Tauri installers |
+| Rust | HTTP/WS client commands plus mock server commands (`server_*`, `mock_*`) in `src-tauri/src/mock/` |
 
-There is no mock server, no data model, and no IPC bridge. Everything below is greenfield.
+Request collections (folders + saved HTTP / WebSocket drafts) live on each project in `localStorage`. Mock projects (port, env, folders, resources, rows) persist as JSON in the app data dir; Rust owns serving state. Header order: Projects, Mock Server, HTTP, Socket. See [`docs/mock-server.md`](docs/mock-server.md).
 
 ---
 
@@ -50,7 +55,7 @@ Being a desktop app is the whole advantage — these have no equivalent upstream
 - Project file on disk → commit it, review it in a PR, share it with the team.
 - Live **request inspector** (every hit, timing, body) — impossible in a hosted free tier.
 - **Latency / fault injection** for testing loading and error states.
-- **OpenAPI & Postman import** to bootstrap a mock from an existing spec.
+- **OpenAPI and request-collection import** to bootstrap a mock from an existing spec.
 - **Proxy + record/replay** against a real backend.
 - **Publish**: expose on the LAN (phone/simulator on the same Wi-Fi) or through a tunnel.
 
@@ -62,7 +67,7 @@ These block the first slice; decide them explicitly rather than by accident.
 
 | # | Decision | Options | Leaning |
 |---|---|---|---|
-| 1 | Multi-project addressing on one port | slug prefix `/:project/tasks` vs a port per project | Slug prefix — one port keeps the existing `serverPrefs` model |
+| 1 | Multi-project addressing | slug prefix on one port vs a port per project | **Port per mock project**; global bind host default `0.0.0.0` |
 | 2 | Faker implementation | Rust [`fake`](https://crates.io/crates/fake) vs generate in JS with `@faker-js/faker` and persist | JS generation (name-compatible with mockapi, richer catalog); Rust only serves stored rows |
 | 3 | Storage | one JSON file per project in the app data dir vs SQLite | JSON — human-readable, git-friendly, matches "share the project file" |
 | 4 | Source of truth | Rust owns state, UI queries it vs UI owns it, pushes to Rust | Rust owns it; the HTTP server must serve without a window |
@@ -83,13 +88,15 @@ Make the Rust side real.
 
 - Add `axum` + `tokio` to `src-tauri/Cargo.toml` (currently only `tauri`, `serde`, `serde_json`).
 - `#[tauri::command]` handlers: `server_start`, `server_stop`, `server_status`; register via
-  `.invoke_handler(...)` and hold the handle in managed state (`Mutex<Option<ServerHandle>>`).
+  `.invoke_handler(...)` and hold per-project handles in managed state.
 - Move prefs to an app-data-dir JSON store owned by Rust; keep `serverPrefs.ts` as the typed
   client for it. Update `src-tauri/capabilities/default.json` for any new plugin.
 - `GET /__foxman/health` and a graceful "port already in use" error surfaced as a toast.
 - UI: a run/stop control plus a status dot in the header.
 
 **Done when:** you can start/stop the server from the app and `curl` the health route.
+
+**Shipped:** axum + tokio, per-project `server_start` / `server_stop` / `server_status`, bind-host prefs, health route, port-in-use toast, independent start/stop, header status when any mock is running.
 
 ### M1 · Projects, resources, and CRUD — P0
 
@@ -102,6 +109,8 @@ Make the Rust side real.
 
 **Done when:** define `tasks` in the UI, then run the full CRUD cycle with `curl`.
 
+**Shipped:** mock project list, per-project port and env, folder tree, schema editor, CRUD routes on `/{resource}`, JSON store `mock-store.json`.
+
 ### M2 · Query semantics — P0
 
 Exact parity with the documented parameters, aliases included.
@@ -112,6 +121,8 @@ Exact parity with the documented parameters, aliases included.
 
 **Done when:** a mockapi.io URL works against Foxman by swapping only the host.
 
+**Shipped:** pagination, sort, search/filter, field filters, `X-Total-Count`, JSON content-type, 404 body. Each mock project is its own origin (`http://host:port/{resource}`).
+
 ### M3 · Data generation & the data browser — P0
 
 - Generator catalog keyed by mockapi/Faker.js names (`name.fullName`, `date.recent`, …) with
@@ -121,11 +132,15 @@ Exact parity with the documented parameters, aliases included.
 
 **Done when:** a resource goes from empty to 50 realistic rows in one click.
 
+**Shipped:** JS generator catalog (Faker-style names, not the full Faker.js set), generate N, data table edit/add/delete, JSON import/export.
+
 ### M4 · Relations & nested endpoints — P1
 
 - Parent/child links, auto foreign-key field, cascade delete.
 - Nested routes (`/users/:userId/tasks`) alongside the flat ones.
 - Resource-tree view mirroring mockapi's, with the generated endpoint list rendered per resource.
+
+**Shipped:** parent/child links, auto foreign-key field, cascade delete, nested routes, endpoint list on the resource.
 
 ### M5 · Response control — P1
 
@@ -133,25 +148,29 @@ Exact parity with the documented parameters, aliases included.
 - Per-endpoint status code, delay, and an enable/disable switch.
 - Global latency and error-rate injection; configurable CORS.
 
+**Shipped:** per-endpoint enable, status, delay, and `$mockData` / `$count` templates. Deferred: inline `$faker.*` tokens, global latency/error rate, CORS settings UI (responses already send permissive CORS).
+
 ### M6 · Inspector & developer experience — P2
 
 - Live request log streamed to the UI via Tauri events: method, path, status, duration, payload.
 - Copy as `curl`, replay a request, filter the log.
-- Import OpenAPI 3 / Postman collections; export the project.
+- Import OpenAPI 3 / request collections; export the project.
 - Per-endpoint code snippets (fetch / axios / curl).
+
+**Shipped:** live request log via `foxman-mock-log`. Deferred: copy as curl, replay, log filters, OpenAPI import, snippets.
 
 ### M7 · Publish & share — P2
 
 This is the second half of the tagline and currently has no design at all.
 
-- Bind `0.0.0.0` for LAN access, show the reachable IP and a QR code for devices.
+- Bind host defaults to `0.0.0.0` so other devices can connect. Show the reachable IP and a QR code for devices.
 - Optional tunnel (cloudflared / ngrok) for a public URL.
 - Portable `*.foxman.json` project file: export, import, commit.
 - Decide whether "publish" ever means hosted — that implies accounts and a backend.
 
 ### M8 · Beyond parity — P2
 
-- Multiple concurrent projects and a project switcher.
+- Concurrent mock projects already start independently (each with its own port). Remaining: proxy, scenarios, GraphQL/sockets.
 - Proxy passthrough to a real API with record & replay.
 - Stateful scenarios (sequenced responses, auth simulation, rate-limit simulation).
 - Only after the REST story is solid: GraphQL, WebSocket, gRPC.
@@ -189,6 +208,6 @@ sharing happens through the project file and LAN/tunnel exposure, not a server w
 
 Smallest path to something that actually mocks an API — roughly three PRs:
 
-1. **M0** — axum + tokio, start/stop commands, Rust-owned prefs, health route, header status dot.
-2. **M1** — project/resource model, JSON persistence, generated CRUD routes, sidebar + schema editor.
-3. **M2 + M3** — query parameters and the generator catalog, so the data is worth querying.
+1. **M0** — axum + tokio, start/stop commands, Rust-owned prefs, health route, header status dot. **Shipped.**
+2. **M1** — project/resource model, JSON persistence, generated CRUD routes, sidebar + schema editor. **Shipped.**
+3. **M2 + M3** — query parameters and the generator catalog, so the data is worth querying. **Shipped.**

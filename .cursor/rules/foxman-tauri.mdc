@@ -1,125 +1,78 @@
 ---
-description: Foxman project overview — Tauri 2 + React + Vite stack for agents
+description: Foxman project overview — Tauri 2 + Next.js static export for agents
 alwaysApply: true
 ---
 
 # Foxman
 
-Desktop app for mocking and publishing APIs. Same Foxteam stack as Foxinal. The shell is done (theme, settings, app lock, projects list); the mock server itself is not built yet.
+Desktop app for mocking and publishing APIs. Foxteam sibling of Foxinal. Keep Foxman **blue** theme tokens; do not copy Foxinal orange. Do not port Foxinal-only product pieces (terminal, SFTP, vault, nested inventory chrome). Collection-tree drag-and-drop is in scope; project-list nesting and Foxinal inventory DnD stay out. Shell + request client (HTTP/WebSocket) + project request collections + local mock HTTP server are in place.
 
 ## Stack
 
 | Layer | Tech |
 |-------|------|
-| Frontend | React 19, TypeScript, Vite 7, Tailwind v4, shadcn/ui, `@tabler/icons-react` |
-| Backend | Rust (edition 2021), Tauri 2 |
+| Frontend | React 19, TypeScript, Next.js 16 static export, Tailwind v4, shadcn/ui, `@tabler/icons-react` |
+| Backend | Rust (edition 2021), Tauri ~2.12 (`tao` ≥ 0.37.2) |
 | Package manager | **pnpm** (see lockfile) |
 | Bundle id | `com.foxman` |
 
-## UI components
+## UI
 
-- shadcn primitives in `src/components/ui/*`
-- Dialog sizes: `default` | `wide` | `settings`; glass styles; `showCloseButton` defaults false
-- **Toasts:** Sonner (`src/components/ui/sonner.tsx` + `<Toaster />` in `main.tsx`); helpers in `src/lib/toast.ts`
-- **Styling:** Tailwind v4 tokens + shadcn in `src/index.css` only — utilities + shadcn (no BEM)
-- Shared: `Atmosphere`, `ThemeToggle`, `BrandMark`, `DialogIcon`
-- Theme key: `foxman-theme` (`light` | `dark` | `system`) via `useTheme` (returns `theme`, `setTheme`, `cycleTheme`, `label`)
-- `cn` from `@/lib/utils`; use `@/` imports
+- shadcn in `src/components/ui/*`; forms use `Field` / `FieldHelp`
+- Folder-per-component: `src/components/<kebab>/index.tsx`, named exports
+- Single `<main id="root">` in `src/app/layout.tsx`
+- Overlay titlebar; ThemeToggle is a Light/Dark/System menu
+- Theme key `foxman-theme`; tokens in `src/index.css` only
+- Dialog sizes: `default` | `wide` | `settings`; toasts via Sonner
 
 ## Layout
 
 ```
-src/
-  App.tsx                 # lock gate + header + ProjectsPage
-  components/             # BrandMark, Atmosphere, ThemeToggle, DialogIcon, ui/*
-  hooks/                  # useTheme, useLockGuards
-  lib/                    # utils, toast, version, updates
-  projects/               # ProjectsPage, ProjectDialog, ConfirmDeleteDialog, types, store, useProjects, viewPrefs
-  security/               # LockScreen, masterPassword, prefs
-  settings/               # SettingsDialog, serverPrefs
-src-tauri/                # minimal Tauri (opener + dialog)
+src/app/          # layout, page, _components/foxman-app
+src/components/   # atmosphere, brand-mark, theme-toggle, command-palette, …
+src/mock/         # Mock Server view, store, generators
+src/projects/     # list, collection tree/workspace, dialogs, types, store
+src/request/      # HTTP + WebSocket client workspaces
+src/security/     # lock-screen, masterPassword, prefs
+src/settings/     # settings-dialog, serverPrefs
+scripts/          # set-version.mjs, release.mjs
 ```
 
-## Projects (main page)
+## Product
 
-Ported from Foxinal's Connections/inventory, flattened and de-DnD'd. Foxinal had a `group | host` union with `parentId` nesting; **Foxman projects are a single flat kind — no folders, no nesting, no breadcrumbs.**
+- `ROADMAP.md` is the source of truth for the mock server (M0–M8)
+- Projects: flat project list; each project has a folder/request collection (`tree` on `foxman-projects`) and env vars (`env`). No project nesting. Collection tree supports drag-and-drop (folders/requests into folders, root, sibling reorder, breadcrumb crumbs); the Move dialog remains. Missing `tree` or `env` migrates to `[]`
+- Postman import (UI/docs/code for this feature only): Collection v2.1 JSON and current environment exports. Reject v1/v2.0. `{{var}}` helper lives in `src/request/vars.ts`
+- Open a project in the Projects view (workspace); collection breadcrumbs show Projects / project / folders / current item. HTTP / Socket header tabs stay scratch clients with Save to project
+- App lock only — no vault
+- Header nav: Projects, Mock Server, HTTP, Socket. Last view persists in `foxman-app-view`
+- Bind host default **0.0.0.0** (`foxman-server-prefs` + app-data `server-prefs.json`). Listen port is per mock project (default 4545).
+- Mock server: independent axum bind per mock project on `host:projectPort`; `server_start` / `server_stop` take `projectId`; health `GET /__foxman/health`; routes `/{resource}`; per-project env resolves `{{var}}` via `src/request/vars.ts`; store `mock-store.json`; see `docs/mock-server.md`
+- Request client: HTTP (`http_request` / `http_cancel`) and WebSocket (`ws_*` + `foxman-ws`); see `docs/request-client.md`
+- HTTP editor always stacks: request on top, response underneath, full width (scratch tab and project collection)
+- Keep request-client copy generic (HTTP client, collection, saved request). Do not add third-party product names except the Postman import feature
+- Updates: GitHub `foxman-team/foxman-app`; startup prompt + About check
 
-- **No drag-and-drop, deliberately.** Foxinal's DnD was hand-rolled pointer events (`beginPointerDrag`, `dropTargetFromPoint`, `data-fox-drop*`, grip buttons) whose only outcome was reparenting. None of it was ported. Order was never persisted in Foxinal either — there is no `order`/`position` field to miss. Don't reintroduce a grip column
-- `types.ts` — `ProjectItem { id, name, description, createdAt }`, `crypto.randomUUID()` ids, plus `projectNameExists` (case-insensitive, app-wide since the list is flat), `nextCopyName` ("X copy", "X copy 2"), `matchesProjectSearch` (name + description), `normalizeProjectInput` (name required)
-- `store.ts` — key `foxman-projects`, `{ items }` JSON, defensive per-item normalize that drops malformed records instead of throwing
-- `useProjects.ts` — `items` + `createProject` / `updateProject` / `deleteProject` / `buildDuplicateInput`; persists via a `useEffect` on `[items]`. Every mutation returns `SaveResult = { ok: true } | { ok: false; error: string }` so dialogs can show inline errors
-- `viewPrefs.ts` — list/grid + A–Z/Z–A under `foxman-projects-layout` / `foxman-projects-sort`
-- `ProjectDialog.tsx` — one component, `mode: "create" | "edit" | "duplicate"`, `size="wide"`, name + description. Unlike Foxinal's `HostDialog` it does **not** sniff substrings of the error message for `aria-invalid` — there is a single name field, so the error maps to it directly
-- `ProjectsPage.tsx` — title + New project, search (⌘F, Escape clears), sort/layout toggle, both empty states, and the card map. Cards keep Foxinal's glass recipe (`border-line bg-surface shadow-(--shadow-sm) backdrop-blur-[var(--blur-sm)]`) and a tinted `IconApi` tile, but drop the uppercase kind label since there is only one kind. `data-fox-card-action` still shields the action buttons from the card's double-click
-- Double-click a card opens **Edit** — there is no project detail view yet
-- `App.tsx` uses `h-dvh` + `overflow-hidden` so the list scrolls internally; it passes `shortcutsSuspended={settingsOpen}` to keep ⌘F from firing under the Settings dialog
+## Theme
 
-## App lock (master password)
+- `--fox` / `--fox-deep` = `#2563eb` / `#1d4ed8` (light), `#2563eb` / `#3b82f6` (dark)
+- `--fox-bright` = `#3b82f6` (light) / `#60a5fa` (dark)
+- Edit both `.dark, [data-theme="dark"]` and the system-dark media block
 
-Ported from Foxinal, but **app lock only — there is no vault**. Foxinal's `vault.ts` / `session.ts` encrypted the SSH inventory; Foxman has no secret data, so those files were not brought over.
-
-- `src/security/masterPassword.ts` — PBKDF2-SHA256, 100k iterations, 16-byte salt, 256-bit output compared with a timing-safe equal. The derived bits are stored purely as a **verifier** (no AES key is derived), so unlike Foxinal there is no "hash on disk is also the decryption key" caveat. Record `{ version, salt, hash, iterations }` under `foxman-master-password`; `iterations` is per-record so raising the constant stays backward-compatible
-- Exposes `verifyMasterPassword`, `enableMasterPassword`, `changeMasterPassword`, `disableMasterPassword`, `hasMasterPassword`. With no vault to re-encrypt, changing the password is a single atomic record write — Foxinal's rollback dance is not needed
-- `src/security/prefs.ts` — `SecurityPrefs { autoLockEnabled, autoLockMinutes, lockOnBlurEnabled }` under `foxman-security-prefs`; timeout options `[1, 5, 15, 30, 60]`
-- `src/hooks/useLockGuards.ts` — verbatim from Foxinal. Idle timer bumped by pointer/key/mouse/wheel/touch, plus `visibilitychange`. **Never use `window.blur`** — it false-triggers in Tauri when focusing inputs in dialogs
-- `src/security/LockScreen.tsx` — Foxinal renders its lock screen inline in `App.tsx`; here it is a real component (`theme`, `themeLabel`, `onCycleTheme`, `onUnlock`) that verifies the password itself. Uses `Atmosphere variant="fixed"`, `BrandMark`, `SecretToggle`, and the `panel-rise` / `brand-settle` keyframes
-- `App.tsx` holds `locked` / `securityEnabled` / `securityPrefs` (lazy `useState` initializers read localStorage synchronously, so there is no unlocked flash) and early-returns `LockScreen`. `useLockGuards` is called unconditionally with `enabled: securityEnabled && !locked` and `suspended: settingsOpen` — no Dashboard split needed like Foxinal
-- The header Lock button only renders when `securityEnabled`
-
-## Product plan
-
-- `ROADMAP.md` (root) is the source of truth for what to build: mockapi.io feature inventory, milestones M0–M8, parity matrix, and the open architecture decisions (one port + slug prefix, JSON store in the app data dir, Rust owns state, faker naming)
-- Nothing product-level is implemented yet — M0 (axum + tokio, `server_start`/`server_stop` commands, prefs moved off `localStorage`) is the first slice
-
-## Settings
-
-- `src/settings/SettingsDialog.tsx` — base port of Foxinal's dialog: `size="settings"`, custom header + close button, segmented `Tabs` rail, body height animated by a `ResizeObserver` on the inner wrapper
-- Tabs are **Server** (default), **General** (appearance: light/dark/system radiogroup, applies immediately), **Security** (master password + lock behavior) and **About** (name, version, check for updates)
-- Two layout modes, same split as Foxinal: tabs needing a sticky Apply footer render **outside** the scrolling body (`section === "server" ? … : …`); the rest are `TabsContent` inside the height-animated wrapper. Add draft-style tabs to the first branch, simple ones to the second
-- Foxinal's Terminal / Account tabs were deliberately left out
-- **Mock server port:** `src/settings/serverPrefs.ts` — `ServerPrefs { port }`, default **4545**, valid range 1024–65535 (below 1024 is privileged), persisted as JSON under `foxman-server-prefs`; `serverBaseUrl(port)` builds `http://localhost:<port>`
-- The port field is a draft (`portText` string so the input can be cleared while typing) with Discard/Apply + "Unsaved changes" guard on close — the port can't apply per keystroke. `App.tsx` owns the state and calls `saveServerPrefs`
-- The Rust server itself is not implemented yet; only the setting exists
-- Updates: `src/lib/updates.ts` polls the public GitHub latest-release API for `foxman-team/foxman-app`, throttled 24h (`foxman-update-last-check`, `foxman-update-skipped`); opens releases via `plugin-opener`. Only the manual About check is wired — there is no startup update prompt
-
-## Brand / icons
-
-- Mark: Foxinal's white fox head (pointed ears, cheek tufts, almond eyes) on a **blue** squircle, with a `{ }` muzzle where Foxinal has the terminal `>_` — Foxman is blue, Foxinal is orange
-- Icon palette: `#60a5fa` → `#2563eb` → `#1d4ed8` (`foxBg`), glow `#93c5fd` (`foxGlow`), fur `#fffaf5`
-- Head + eyes are one `fill-rule="evenodd"` path; the two braces are separate paths stroked with `url(#foxBg)` so they read as holes punched to the background
-- Master: `app-icon.svg` is the source of truth → `app-icon.png` (1024, transparent corners); keep `public/foxman.svg` in sync with it
-- Regenerate PNGs from the SVG with `@resvg/resvg-js` in a throwaway dir, then `pnpm tauri icon app-icon.png` — never feed the SVG straight to `tauri icon` (it can warp the path)
-- Bundle icons: `src-tauri/icons/` (icns/ico/png + android/ios); favicon `public/foxman.svg`; UI mark `public/foxman-icon.png` via `BrandMark`
-- **Gotcha:** `tauri-build` only emits `rerun-if-changed` for `tauri.conf.json` + `capabilities`, so new icons stay baked into the old binary and the macOS Dock keeps the previous icon. `src-tauri/build.rs` adds `cargo:rerun-if-changed=icons` to force the rebuild — keep that line
-
-## Theme colors
-
-- Brand tokens keep the `--fox*` names (Foxteam family) but hold blue: `--fox` / `--fox-deep` = `#2563eb` / `#1d4ed8` (light), `#2563eb` / `#3b82f6` (dark)
-- Neutrals are cool — oklch hue ~250 (light) / ~265 (dark); `--submit-fg: #eff6ff`
-- `--glow-fox` hue 255, `--glow-cool` hue 215 — the `Atmosphere` is monochrome blue
-- Toast `info` sits at hue 200 (cyan) so it stays distinct from the blue brand rail
-- `--error` / `--success` / `--leaf` are unchanged from Foxinal
-- The dark tokens are duplicated in `.dark, [data-theme="dark"]` **and** in the `prefers-color-scheme: dark` → `[data-theme="system"]` block — edit both
-
-## Commands
+## Commands / release
 
 ```bash
-pnpm check          # TypeScript (tsc --noEmit)
-pnpm tauri dev      # full app; Vite :1420
+pnpm typecheck && pnpm test && pnpm test:coverage
+./dev.sh                 # or pnpm tauri dev; Next :1420
 pnpm tauri build
-pnpm dev            # frontend only
+pnpm version:patch       # scripts/release.mjs — tests, bump, tag, push
 ```
 
-## Release / CI
-
-- Workflow: `.github/workflows/release.yml` — draft GitHub Release + matrix (macOS arm64/x64, Linux x64)
-- Trigger: push tag `v*` or Actions → **release** → Run workflow
-- Version: `scripts/set-version.mjs` / `pnpm version:set` / `pnpm version:patch`
-- Prefer org/repo Workflow permissions → **Read and write**; else secret `RELEASE_TOKEN`
+CI `.github/workflows/release.yml`: draft GitHub Release, matrix macOS arm64/x64 + Linux x64. Matrix jobs run `pnpm test`, `pnpm test:rust`, `pnpm build` before `tauri-action`. Production is those installers — no Docker. Unsigned macOS: `xattr -cr /Applications/foxman.app`. Restore tags must not be `v*`.
 
 ## Conventions
 
-- Prefer Tauri 2 docs; update `capabilities/default.json` when adding plugins
-- UI: `pnpm dlx shadcn@latest add <name>`; Tabler icons (`iconLibrary: tabler`)
-- Prefer `@/` imports
-- Never commit `src-tauri/target/`, `node_modules/`, `dist/`, `.env` / `.env.*` (keep `.env.example`), `.pnpm-store/`
+- Tauri ~2.12; never `panic = "abort"`
+- Update `capabilities/default.json` when adding plugins
+- `pnpm-workspace.yaml` `allowBuilds.esbuild: true`
+- Never commit `src-tauri/target/`, `node_modules/`, `out/`, `.next/`, `.env`

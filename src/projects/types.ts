@@ -1,3 +1,6 @@
+import type { CollectionNode } from "./collection";
+import type { EnvVar } from "./env";
+
 export const PROJECTS_STORAGE_KEY = "foxman-projects";
 
 export type ProjectItem = {
@@ -5,6 +8,8 @@ export type ProjectItem = {
   name: string;
   description: string;
   createdAt: number;
+  tree: CollectionNode[];
+  env: EnvVar[];
 };
 
 export type ProjectInput = {

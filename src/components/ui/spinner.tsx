@@ -1,3 +1,5 @@
+"use client";
+
 import { IconLoader2, type IconProps } from "@tabler/icons-react";
 
 import { cn } from "@/lib/utils";

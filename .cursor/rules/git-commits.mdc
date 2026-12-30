@@ -1,0 +1,12 @@
+---
+description: Commit messages and authorship — no AI/agent names
+alwaysApply: true
+---
+
+# Git commits
+
+- Never put an AI, agent, model, or tool name in commit **messages**, bodies, trailers, or amend notes — including **Grok Build**, Cursor, Auto, Composer, ChatGPT, Claude, Copilot, and `cursoragent@cursor.com`.
+- Never add `Co-authored-by: Grok Build` or any other AI/agent `Co-authored-by` / `Signed-off-by` trailer unless the user explicitly asks for that exact trailer.
+- If the environment auto-appends `Co-authored-by: Grok Build <cursoragent@cursor.com>`, strip it before the commit is left as final (amend/msg-filter) so history does not keep it.
+- Never change `user.name` / `user.email` or force commit `--author` to an agent identity; use the repo owner’s existing git identity only.
+- Commit messages describe the **product change** only (why/what in the codebase), not who generated the commit.

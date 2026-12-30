@@ -1,8 +1,15 @@
 import {
+  addExistingNode,
+  normalizeCollectionTree,
+  type CollectionNode,
+} from "./collection";
+import { normalizeEnv } from "./env";
+import {
   emptyProjects,
   PROJECTS_STORAGE_KEY,
   type ProjectItem,
   type ProjectsState,
+  type SaveResult,
 } from "./types";
 
 function normalizeItem(raw: unknown): ProjectItem | null {
@@ -20,6 +27,8 @@ function normalizeItem(raw: unknown): ProjectItem | null {
       typeof item.createdAt === "number" && Number.isFinite(item.createdAt)
         ? item.createdAt
         : Date.now(),
+    tree: normalizeCollectionTree(item.tree),
+    env: normalizeEnv(item.env),
   };
 }
 
@@ -49,4 +58,22 @@ export function saveProjects(state: ProjectsState) {
   } catch {
     // ignore quota / private mode
   }
+}
+
+export function persistAddNode(
+  projectId: string,
+  parentId: string | null,
+  node: CollectionNode,
+): SaveResult {
+  const state = loadProjects();
+  const project = state.items.find((item) => item.id === projectId);
+  if (!project) return { ok: false, error: "Project not found." };
+  const result = addExistingNode(project.tree, parentId, node);
+  if (!result.ok) return result;
+  saveProjects({
+    items: state.items.map((item) =>
+      item.id === projectId ? { ...item, tree: result.tree } : item,
+    ),
+  });
+  return { ok: true };
 }
